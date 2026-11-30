@@ -56,15 +56,26 @@ PY
 fi
 
 echo ">>> [ghp] 打开 defconfig"
-for f in "$K/arch/arm64/configs/gki_defconfig"; do
-	[ -f "$f" ] || continue
-	if grep -q '^CONFIG_GH_HUGEPAGE_RESERVE=' "$f"; then
-		echo "    $(basename "$f") already has it, skip"
-	else
-		printf 'CONFIG_GH_HUGEPAGE_RESERVE=y\n' >> "$f"
-		echo "    $(basename "$f") += CONFIG_GH_HUGEPAGE_RESERVE=y"
-	fi
-done
+DEFCONFIG="$K/arch/arm64/configs/gki_defconfig"
+[ -f "$DEFCONFIG" ] || { echo "error: 找不到 $DEFCONFIG" >&2; exit 1; }
+if grep -q '^CONFIG_GH_HUGEPAGE_RESERVE=' "$DEFCONFIG"; then
+	echo "    gki_defconfig already has it, skip"
+else
+	printf 'CONFIG_GH_HUGEPAGE_RESERVE=y\n' >> "$DEFCONFIG"
+	echo "    gki_defconfig += CONFIG_GH_HUGEPAGE_RESERVE=y"
+fi
 
-echo ">>> [ghp] 完成：$(grep -c . "$DEST/Kconfig") 行 Kconfig，$(ls "$DEST/parts" | wc -l) 个 parts"
-echo ">>> [ghp] 内核参数位于 /sys/module/gh_hugepage_reserve/parameters/ （内置后路径不变）"
+# ---- 自检：任何一项没落地就失败，别让构建"绿着"产出没有内置的 Image ----
+echo ">>> [ghp] 自检"
+fail=0
+[ -f "$DEST/gh_hugepage_reserve.c" ] || { echo "    FAIL 源码没拷进去" >&2; fail=1; }
+grep -q 'gh_hugepage_reserve/' "$K/mm/Makefile" || { echo "    FAIL mm/Makefile 未接入" >&2; fail=1; }
+grep -q 'gh_hugepage_reserve/Kconfig' "$K/mm/Kconfig" || { echo "    FAIL mm/Kconfig 未接入" >&2; fail=1; }
+grep -q '^CONFIG_GH_HUGEPAGE_RESERVE=y' "$DEFCONFIG" || { echo "    FAIL defconfig 未打开" >&2; fail=1; }
+[ "$fail" = 0 ] || { echo "error: ghp 注入不完整" >&2; exit 1; }
+
+echo "    mm/Makefile: $(grep -c 'gh_hugepage_reserve/' "$K/mm/Makefile") 处"
+echo "    mm/Kconfig : $(grep -c 'gh_hugepage_reserve/Kconfig' "$K/mm/Kconfig") 处"
+echo "    defconfig  : $(grep '^CONFIG_GH_HUGEPAGE_RESERVE=' "$DEFCONFIG")"
+echo "    parts      : $(ls "$DEST/parts" | wc -l) 个"
+echo ">>> [ghp] 完成（内核参数 /sys/module/gh_hugepage_reserve/parameters/ 内置后路径不变）"

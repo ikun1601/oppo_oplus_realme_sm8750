@@ -149,8 +149,8 @@ jobs:
           wait
           echo "所有源码及llvm-Clang18工具链初始化完成！"
           
-          echo "正在注入 gh_hugepage_reserve（内置 mm 组件）..." &&
-          bash ghp/apply_to_kernel.sh ./common &&
+          echo "正在注入 gh_hugepage_reserve（内置 mm 组件）..."
+          bash "$GITHUB_WORKSPACE/ghp/apply_to_kernel.sh" ./common
           echo "正在去除 ABI 保护 & 去除 dirty 后缀..."
           rm common/android/abi_gki_protected_exports_* || true
           for f in common/scripts/setlocalversion; do
