@@ -92,6 +92,8 @@ rm -rf kernel_workspace
 mkdir kernel_workspace
 cd kernel_workspace
 git clone --depth=1 https://github.com/cctv18/android_kernel_common_oneplus_sm8750 -b oneplus/sm8750_v_16.0.0_oneplus_13_6.6.89 common
+echo ">>> 注入 gh_hugepage_reserve（内置 mm 组件）..."
+bash "$SCRIPT_DIR/../ghp/apply_to_kernel.sh" ./common
 echo ">>> 初始化仓库完成"
 
 # ===== 清除 abi 文件、去除 -dirty 后缀 =====

@@ -1,0 +1,28 @@
+# gh_hugepage_reserve -- built-in variant.
+#
+# Off by default: this takes order-9 (2MB) pages out of the buddy allocator and
+# hands them to Gunyah VMs, which changes reclaim behaviour for the whole
+# system. Enable it only on a kernel you can reflash.
+
+config GH_HUGEPAGE_RESERVE
+	bool "2MB hugepage reserve pool for Gunyah VMs"
+	depends on ARM64
+	depends on KPROBES
+	default n
+	help
+	  Keep a pool of order-9 (2MB) pages reserved for Gunyah VM guest RAM
+	  and serve those allocations from the pool instead of the buddy
+	  allocator, so a VM boots on 2MB shmem THP even after the system has
+	  fragmented.
+
+	  Built in, this runs once at late_initcall_sync: it only builds the
+	  page table and arms the hooks. It does NOT fill the pool at boot --
+	  that would grab gigabytes in initcall context. Fill it from
+	  userspace after boot by writing the target and pressing acquire
+	  under /sys/module/gh_hugepage_reserve/parameters/.
+
+	  There is no unload path for a built-in instance; to turn it off,
+	  build with this option unset, or leave the pool at zero (never
+	  press acquire).
+
+	  If unsure, say N.
