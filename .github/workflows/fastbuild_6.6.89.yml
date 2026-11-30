@@ -106,6 +106,8 @@ jobs:
       actions: write
       contents: read
     steps:
+      - name: 检出构建仓库
+        uses: actions/checkout@v4
       - name: 安装环境依赖+初始化源码仓库及llvm-Clang18工具链
         run: |
           rm -rf kernel_workspace
@@ -150,6 +152,7 @@ jobs:
           echo "所有源码及llvm-Clang18工具链初始化完成！"
           
           echo "正在注入 gh_hugepage_reserve（内置 mm 组件）..."
+          test -f "$GITHUB_WORKSPACE/ghp/apply_to_kernel.sh" || { echo "error: 找不到 $GITHUB_WORKSPACE/ghp/apply_to_kernel.sh（仓库没检出？）"; exit 1; }
           bash "$GITHUB_WORKSPACE/ghp/apply_to_kernel.sh" ./common
           echo "正在去除 ABI 保护 & 去除 dirty 后缀..."
           rm common/android/abi_gki_protected_exports_* || true
