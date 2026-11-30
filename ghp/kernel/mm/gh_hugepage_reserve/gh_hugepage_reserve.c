@@ -141,6 +141,9 @@ static int __init gh_init(void)
 	unsigned long ram = totalram_pages() << PAGE_SHIFT;
 	unsigned long keep;
 
+	/* 版本标记：便于在 dmesg 里确认刷入的是哪一版内置代码（v2 = 空洞安全）。 */
+	pr_info("in-tree build v2 (hole-safe slot table)\n");
+
 	if (gh_system_reserve_mb < GH_SYSTEM_RESERVE_MIN_MB)
 		gh_system_reserve_mb = GH_SYSTEM_RESERVE_MIN_MB;
 	keep = gh_reserve_keep(ram, gh_system_reserve_mb);

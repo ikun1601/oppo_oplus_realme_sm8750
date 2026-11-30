@@ -76,3 +76,21 @@ cat /sys/module/gh_hugepage_reserve/parameters/refill_stat
   第一次 CI 编译是真正的验证。有 warning 不会失败（这棵树没开 `CONFIG_WERROR`）。
 - `depends on ARM64 && KPROBES`，GKI defconfig 两者都满足。
 - 与 KernelSU/susfs 的补丁不冲突：只新增目录 + 两行 Kbuild，没有改 `mm/*.c`。
+
+## v2 热修（2026-12-01）：空洞导致的 Oops
+
+`gh_pool_init_table()` 原来只为"有 RAM 的 1GB 桶"分配槽位 chunk，`gh_slot_at()`
+对没有 RAM 的 1GB 空洞返回 NULL；而 `gh_classify()` / `gh_rehome()` /
+`gh_try_complete_block()` 直接在槽位上读写。当 acquire 拿到的页正好落在一个
+跨空洞的 2 槽块里（pageblock_order=10 → S=2），就 NULL 解引用 panic：
+
+```
+Unable to handle kernel NULL pointer dereference at 0x0
+Workqueue: events gh_adjust_fn
+pc : gh_pool_ext_to_avail+0x5c4
+```
+
+修法：span 内每个 1GB 桶都分配 chunk（空洞桶的槽位保持 `GH_NOT_USEABLE`，
+10KB/GB，16GB 机型约 160KB），并给 `gh_classify` / `gh_rehome` /
+`gh_try_complete_block` 加空指针保护。init 会打印
+`in-tree build v2 (hole-safe slot table)` 便于确认版本。

@@ -154,8 +154,12 @@ static enum gh_class gh_classify(u32 bidx)
 	bool all_avail = true;
 
 	for (i = 0; i < GH_S; i++) {
-		u8 st = gh_slot_at(bidx + i)->state;
+		struct gh_slot *s = gh_slot_at(bidx + i);
+		u8 st;
 
+		if (!s)			/* 1GB 桶没有 chunk（地址空洞）: 不是池页 */
+			return GH_L_NON;
+		st = s->state;
 		if (st != GH_AVAIL)
 			all_avail = false;
 		if (st != GH_AVAIL && st != GH_SERVED && st != GH_RELEASED &&
@@ -179,7 +183,9 @@ static void gh_rehome(u32 bidx, enum gh_class from, enum gh_class to, u32 exclud
 	for (i = 0; i < GH_S; i++) {
 		u32 idx = bidx + i;
 
-		if (idx != exclude && gh_slot_at(idx)->state == GH_AVAIL) {
+		struct gh_slot *s = gh_slot_at(idx);
+
+		if (idx != exclude && s && s->state == GH_AVAIL) {
 			gh_slist_unlink(&gh_avail[from], idx);
 			gh_slist_push(&gh_avail[to], idx);
 		}
@@ -889,7 +895,7 @@ static void gh_try_complete_block(u32 idx)
 	for (i = 0; i < GH_S; i++) {
 		struct gh_slot *sib = gh_slot_at(bidx + i);
 
-		if (sib->state == GH_EXT)
+		if (sib && sib->state == GH_EXT)
 			gh_pool_ext_to_cand(gh_pfn_of_idx(bidx + i), 1);
 	}
 }
@@ -1105,12 +1111,19 @@ int gh_pool_init_table(const struct gh_ram_range *ranges, int nranges, int size_
 	if (gh_span_slots / GH_SLOTS_PER_GB > GH_SPAN_GB_MAX)
 		return -1;
 	gh_pool_size_max = size_max;
-	for (g = 0; g < gh_span_slots / GH_SLOTS_PER_GB; g++)
-		gh_top[g] = NULL;
 	for (i = 0; i < GH_L_MAX; i++)
 		gh_avail[i].head = gh_avail[i].tail = GH_NIL, gh_avail[i].n = 0;
 	for (i = 0; i < GH_STATE_MAX; i++)
 		gh_nstate[i] = 0;
+	/* 每个 1GB 桶都要有 chunk，包括没有 RAM 的空洞桶：gh_slot_at() 对空洞返回
+	 * NULL，而 classify/rehome/scan 都直接在槽位上读写。512*20B = 10KB/GB，
+	 * 16GB 机器约 160KB，换掉一整类空指针崩溃。 */
+	for (g = 0; g < gh_span_slots / GH_SLOTS_PER_GB; g++) {
+		gh_top[g] = gh_kzalloc_chunk();
+		if (!gh_top[g])
+			return -1;
+		gh_nstate[GH_NOT_USEABLE] += GH_SLOTS_PER_GB;
+	}
 	gh_free(gh_scan_main); gh_free(gh_scan_precise); gh_free(gh_scan_cma);
 	gh_scan_main = gh_zalloc(sizeof(u32) * gh_span_slots);
 	gh_scan_precise = gh_zalloc(sizeof(u32) * gh_span_slots);
@@ -1121,21 +1134,7 @@ int gh_pool_init_table(const struct gh_ram_range *ranges, int nranges, int size_
 	gh_pool_scan_finish();
 	gh_cand_n = 0;
 
-	for (i = 0; i < nranges; i++) {			/* chunks only where RAM lives */
-		unsigned long p;
-
-		for (p = ranges[i].start_pfn & ~((1UL << 18) - 1);
-		     p < ranges[i].end_pfn; p += (1UL << 18)) {
-			u32 gb = (u32)((p - gh_span_base_pfn) >> 18);
-
-			if (!gh_top[gb]) {
-				gh_top[gb] = gh_kzalloc_chunk();
-				if (!gh_top[gb])
-					return -1;
-				gh_nstate[GH_NOT_USEABLE] += GH_SLOTS_PER_GB;
-			}
-		}
-	}
+	/* chunk 已在上面对整个 span 预分配；空洞桶的槽位保持 GH_NOT_USEABLE。 */
 	for (i = 0; i < nranges; i++) {			/* fully-inside cells -> EXT */
 		unsigned long p = (ranges[i].start_pfn + GH_PAGES_PER_SLOT - 1)
 				  & ~(GH_PAGES_PER_SLOT - 1);
