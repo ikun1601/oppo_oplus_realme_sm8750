@@ -94,3 +94,23 @@ pc : gh_pool_ext_to_avail+0x5c4
 10KB/GB，16GB 机型约 160KB），并给 `gh_classify` / `gh_rehome` /
 `gh_try_complete_block` 加空指针保护。init 会打印
 `in-tree build v2 (hole-safe slot table)` 便于确认版本。
+
+## v3 热修（2026-12-01 晚）：内置没有 load.sh，两个真值要自己取
+
+`.ko` 的 `migrate_cma_val` / `pageblock_order_val` 是 `kapi_check` 从
+`/proc/pagetypeinfo` 预检后、作为 insmod 参数注入的。内置没有加载器，这两个值
+一直是 **-1**，日志里就是 `migrate_cma=-1 pb_order=-1`，后果：
+
+- `1UL << pageblock_order_val`（`gh_a_cma_floor_ok`、`gh_a_set_pageblock_mt`）移位负数为 UB；
+- `gh_cma_order = -1` 时 `GH_S = 1u << (-10)` 变成 1<<22，块划分彻底错乱；
+- 实测：`pool_want=128` 的 acquire 只拿到 **14 页**，`acquire_stop_reason=migration exhausted`。
+
+修法：内置分支里直接取编译期真值——
+
+```c
+WRITE_ONCE(pageblock_order_val, (int)pageblock_order);   /* 10 */
+WRITE_ONCE(migrate_cma_val,   (int)MIGRATE_CMA);         /* 3 */
+```
+
+并给 `cma_order` 加下限兜底（绝不小于 `GH_PAGE_ORDER`）。init 会打印
+`in-tree build v3 (hole-safe + in-tree cma/pageblock order)`。

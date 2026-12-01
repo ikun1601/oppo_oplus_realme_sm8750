@@ -26,6 +26,7 @@
 #include <linux/delay.h>
 #include <linux/tracepoint.h>
 #include <linux/mmzone.h>
+#include <linux/pageblock-flags.h>
 #include <linux/version.h>
 #include <linux/string.h>
 #include <linux/swap.h>
@@ -142,7 +143,7 @@ static int __init gh_init(void)
 	unsigned long keep;
 
 	/* 版本标记：便于在 dmesg 里确认刷入的是哪一版内置代码（v2 = 空洞安全）。 */
-	pr_info("in-tree build v2 (hole-safe slot table)\n");
+	pr_info("in-tree build v3 (hole-safe + in-tree cma/pageblock order)\n");
 
 	if (gh_system_reserve_mb < GH_SYSTEM_RESERVE_MIN_MB)
 		gh_system_reserve_mb = GH_SYSTEM_RESERVE_MIN_MB;
@@ -154,10 +155,25 @@ static int __init gh_init(void)
 	INIT_DELAYED_WORK(&gh_adjust_work, gh_adjust_fn);
 	INIT_DELAYED_WORK(&gh_release_work, gh_release_fn);
 
+#ifndef MODULE
+	/* 内置构建没有 load.sh：.ko 是由 kapi_check 从 /proc/pagetypeinfo 预检后，
+	 * 把 migrate_cma_val / pageblock_order_val 作为 insmod 参数注入的；内置
+	 * 没人注入，两个值一直是 -1，于是 1UL << -1 与 GH_S 都成了未定义行为，
+	 * acquire 只能零散捡到十几页。在树里直接取编译期真值。 */
+	if ((int)READ_ONCE(pageblock_order_val) < 0)
+		WRITE_ONCE(pageblock_order_val, (int)pageblock_order);
+#ifdef CONFIG_CMA
+	if ((int)READ_ONCE(migrate_cma_val) < 0)
+		WRITE_ONCE(migrate_cma_val, (int)MIGRATE_CMA);
+#endif
+#endif
+
 	gh_kapi_init();				/* fill the adapter table (fork) */
 	migrate_cma = gh_kapi_migrate_cma_val();	/* -1 if unavailable */
 	cma_order = gh_sim_cma_order > GH_PAGE_ORDER ? gh_sim_cma_order
 		    : gh_kapi_pageblock_order_val();
+	if (cma_order < GH_PAGE_ORDER)		/* 兜底：绝不让 GH_S 移位变负 */
+		cma_order = GH_PAGE_ORDER;
 
 	/* present RAM ranges, two passes: count, allocate exactly, fill — no
 	 * guessed cap to truncate at (§8: the OnePlus 15 has 19 ranges and the
